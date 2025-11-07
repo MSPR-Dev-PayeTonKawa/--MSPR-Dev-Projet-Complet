@@ -1,0 +1,26 @@
+{
+  "client": {
+    "idClient": 1,
+    "lastname": "Doe",
+    "firstname": "John",
+    "address": "123 Main St",
+    "email": "john.doe@email.com",
+    "phoneNumber": "0601020304",
+    "dateOfCreation": "2025-11-07T00:00:00Z",
+    "numberOfOrders": 5
+  },
+  "product": {
+    "idProduct": 1,
+    "libelle": "Café",
+    "stock": 100,
+    "unitPrice": 2
+  },
+  "order": {
+    "idOrder": 1,
+    "clientId": 1,
+    "clientLastname": "Doe",
+    "clientFirstname": "John",
+    "clientAddress": "123 Main St",
+    "outdatedUserInformation": false
+  }
+}
