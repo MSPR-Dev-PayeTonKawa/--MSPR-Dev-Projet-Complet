@@ -1,17 +1,54 @@
 services:
-  postgres-client:
-    image: postgres:15
-    environment:
-      POSTGRES_DB: CLIENT_DB
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: admin
+  traefik:
+    image: traefik:v2.10
+    command:
+      - "--api.insecure=true"
+      - "--providers.docker=true"
+      - "--providers.docker.exposedbydefault=false"
+      - "--entrypoints.web.address=:80"
+    ports:
+      - "80:80"
+      - "8090:8080"
     volumes:
-      - pg-data-client:/var/lib/postgresql/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
 
+  postgres-client-primary:
+    image: bitnami/postgresql:15
+    environment:
+      POSTGRESQL_REPLICATION_MODE: master
+      POSTGRESQL_REPLICATION_USER: repl_user
+      POSTGRESQL_REPLICATION_PASSWORD: repl_password
+      POSTGRESQL_USERNAME: admin
+      POSTGRESQL_PASSWORD: admin
+      POSTGRESQL_DATABASE: CLIENT_DB
+    volumes:
+      - pg-data-client-primary:/bitnami/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "admin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-client-replica:
+    image: bitnami/postgresql:15
+    environment:
+      POSTGRESQL_REPLICATION_MODE: slave
+      POSTGRESQL_REPLICATION_USER: repl_user
+      POSTGRESQL_REPLICATION_PASSWORD: repl_password
+      POSTGRESQL_MASTER_HOST: postgres-client-primary
+      POSTGRESQL_USERNAME: admin
+      POSTGRESQL_PASSWORD: admin
+      POSTGRESQL_MASTER_PORT_NUMBER: 5432
+    volumes:
+      - pg-data-client-replica:/bitnami/postgresql
+    depends_on:
+      - postgres-client-primary
   mspr-api-client:
     build: ./MSPR-API-Client
+    deploy:
+      replicas: 2
     environment:
-      POSTGRES_URL: jdbc:postgresql://postgres-client:5432/CLIENT_DB
+      POSTGRES_URL: jdbc:postgresql://postgres-client-primary:5432/CLIENT_DB
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: admin
       RABBITMQ_HOST: rabbitmq
@@ -19,22 +56,54 @@ services:
       RABBITMQ_PASSWORD: guest
       RABBITMQ_PORT: 5672
     depends_on:
-      - postgres-client
+      - postgres-client-primary
       - rabbitmq
-
-  postgres-product:
-    image: postgres:15
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.client.rule=PathPrefix(`/api/client`)"
+      - "traefik.http.services.client.loadbalancer.server.port=8081"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+  postgres-product-primary:
+    image: bitnami/postgresql:15
     environment:
-      POSTGRES_DB: PRODUCT_DB
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: admin
+      POSTGRESQL_REPLICATION_MODE: master
+      POSTGRESQL_REPLICATION_USER: repl_user
+      POSTGRESQL_REPLICATION_PASSWORD: repl_password
+      POSTGRESQL_USERNAME: admin
+      POSTGRESQL_PASSWORD: admin
+      POSTGRESQL_DATABASE: PRODUCT_DB
     volumes:
-      - pg-data-product:/var/lib/postgresql/data
+      - pg-data-product-primary:/bitnami/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "admin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
+  postgres-product-replica:
+    image: bitnami/postgresql:15
+    environment:
+      POSTGRESQL_REPLICATION_MODE: slave
+      POSTGRESQL_REPLICATION_USER: repl_user
+      POSTGRESQL_REPLICATION_PASSWORD: repl_password
+      POSTGRESQL_MASTER_HOST: postgres-product-primary
+      POSTGRESQL_USERNAME: admin
+      POSTGRESQL_PASSWORD: admin
+      POSTGRESQL_MASTER_PORT_NUMBER: 5432
+    volumes:
+      - pg-data-product-replica:/bitnami/postgresql
+    depends_on:
+      - postgres-product-primary
   mspr-api-product:
     build: ./MSPR-API-Product
+    deploy:
+      replicas: 2
     environment:
-      POSTGRES_URL: jdbc:postgresql://postgres-product:5432/PRODUCT_DB
+      POSTGRES_URL: jdbc:postgresql://postgres-product-primary:5432/PRODUCT_DB
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: admin
       RABBITMQ_HOST: rabbitmq
@@ -42,22 +111,56 @@ services:
       RABBITMQ_PASSWORD: guest
       RABBITMQ_PORT: 5672
     depends_on:
-      - postgres-product
+      - postgres-product-primary
       - rabbitmq
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.product.rule=PathPrefix(`/api/product`)"
+      - "traefik.http.services.product.loadbalancer.server.port=8082"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8082/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
-  postgres-order:
-    image: postgres:15
+  postgres-order-primary:
+    image: bitnami/postgresql:15
     environment:
-      POSTGRES_DB: ORDER_DB
-      POSTGRES_USER: admin
-      POSTGRES_PASSWORD: admin
+      POSTGRESQL_REPLICATION_MODE: master
+      POSTGRESQL_REPLICATION_USER: repl_user
+      POSTGRESQL_REPLICATION_PASSWORD: repl_password
+      POSTGRESQL_USERNAME: admin
+      POSTGRESQL_PASSWORD: admin
+      POSTGRESQL_DATABASE: ORDER_DB
     volumes:
-      - pg-data-order:/var/lib/postgresql/data
+      - pg-data-order-primary:/bitnami/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "admin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  postgres-order-replica:
+    image: bitnami/postgresql:15
+    environment:
+      POSTGRESQL_REPLICATION_MODE: slave
+      POSTGRESQL_REPLICATION_USER: repl_user
+      POSTGRESQL_REPLICATION_PASSWORD: repl_password
+      POSTGRESQL_MASTER_HOST: postgres-order-primary
+      POSTGRESQL_USERNAME: admin
+      POSTGRESQL_PASSWORD: admin
+      POSTGRESQL_MASTER_PORT_NUMBER: 5432
+    volumes:
+      - pg-data-order-replica:/bitnami/postgresql
+    depends_on:
+      - postgres-order-primary
 
   mspr-api-order:
     build: ./MSPR-API-Order
+    deploy:
+      replicas: 2
     environment:
-      POSTGRES_URL: jdbc:postgresql://postgres-order:5432/ORDER_DB
+      POSTGRES_URL: jdbc:postgresql://postgres-order-primary:5432/ORDER_DB
       POSTGRES_USER: admin
       POSTGRES_PASSWORD: admin
       RABBITMQ_HOST: rabbitmq
@@ -65,13 +168,22 @@ services:
       RABBITMQ_PASSWORD: guest
       RABBITMQ_PORT: 5672
     depends_on:
-      - postgres-order
+      - postgres-order-primary
       - rabbitmq
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.order.rule=PathPrefix(`/api/order`)"
+      - "traefik.http.services.order.loadbalancer.server.port=8083"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   mspr-api-gateway:
     build: ./MSPR-API-Gateway
-    ports:
-      - "8080:8080"
+    deploy:
+      replicas: 2
     environment:
       - CLIENT_URL=http://mspr-api-client:8081
       - PRODUCT_URL=http://mspr-api-product:8082
@@ -80,13 +192,35 @@ services:
       - mspr-api-client
       - mspr-api-product
       - mspr-api-order
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.gateway.rule=PathPrefix(`/api/gateway`)"
+      - "traefik.http.services.gateway.loadbalancer.server.port=8080"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/actuator/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    ports:
+      - "8080:8080"
 
   mspr-api-front:
     build: ./MSPR-Front
-    ports:
-      - "3000:80"
+    deploy:
+      replicas: 2
     depends_on:
       - mspr-api-gateway
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.front.rule=PathPrefix(`/`)"
+      - "traefik.http.services.front.loadbalancer.server.port=80"
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:80"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    ports:
+      - "3000:80"
 
   rabbitmq:
     image: rabbitmq:3-management
@@ -94,16 +228,41 @@ services:
       - "5672:5672"
       - "15672:15672"
 
-  elasticsearch:
+  elasticsearch-node1:
     image: docker.elastic.co/elasticsearch/elasticsearch:7.17.20
-    container_name: elasticsearch
     environment:
-      - discovery.type=single-node
+      - cluster.name=es-docker-cluster
+      - node.name=es-node-1
+      - discovery.seed_hosts=elasticsearch-node2
+      - cluster.initial_master_nodes=es-node-1,es-node-2
+      - bootstrap.memory_lock=true
       - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
     ports:
       - "9200:9200"
     volumes:
-      - elk-data:/usr/share/elasticsearch/data
+      - elk-data-node1:/usr/share/elasticsearch/data
+
+  elasticsearch-node2:
+    image: docker.elastic.co/elasticsearch/elasticsearch:7.17.20
+    environment:
+      - cluster.name=es-docker-cluster
+      - node.name=es-node-2
+      - discovery.seed_hosts=elasticsearch-node1
+      - cluster.initial_master_nodes=es-node-1,es-node-2
+      - bootstrap.memory_lock=true
+      - xpack.security.enabled=false
+      - ES_JAVA_OPTS=-Xms512m -Xmx512m
+    ulimits:
+      memlock:
+        soft: -1
+        hard: -1
+    volumes:
+      - elk-data-node2:/usr/share/elasticsearch/data
 
   logstash:
     image: docker.elastic.co/logstash/logstash:7.17.20
@@ -113,7 +272,7 @@ services:
     volumes:
       - ./MSPR-Logstash/pipeline:/usr/share/logstash/pipeline
     depends_on:
-      - elasticsearch
+      - elasticsearch-node1
 
   kibana:
     image: docker.elastic.co/kibana/kibana:7.17.20
@@ -121,12 +280,16 @@ services:
     ports:
       - "5601:5601"
     environment:
-      - ELASTICSEARCH_HOSTS=http://elasticsearch:9200
+      - ELASTICSEARCH_HOSTS=http://elasticsearch-node1:9200
     depends_on:
-      - elasticsearch
+      - elasticsearch-node1
 
 volumes:
   pg-data-client:
   pg-data-product:
   pg-data-order:
   elk-data:
+  elk-data-node1:
+  elk-data-node2:
+  pg-data-order-primary:
+  pg-data-order-replica:
